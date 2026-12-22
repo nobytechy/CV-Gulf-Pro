@@ -1,0 +1,18 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/((?!api/|assets/|images/|fonts/|robots\\.txt|sitemap\\.xml|favicon\\.svg|favicon\\.ico|og-image\\.png).*)",
+      "destination": "/index.html"
+    }
+  ],
+  "functions": {
+    "api/**/*.ts": {
+      "maxDuration": 60
+    }
+  },
+  "crons": [{ "path": "/api/cron/job-alerts", "schedule": "0 8 * * 1" }]
+}

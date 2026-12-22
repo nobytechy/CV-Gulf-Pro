@@ -1,0 +1,138 @@
+@import "@fontsource/inter/latin-400.css";
+@import "@fontsource/inter/latin-500.css";
+@import "@fontsource/inter/latin-600.css";
+@import "@fontsource/inter/latin-700.css";
+@import "@fontsource/newsreader/latin-500.css";
+@import "@fontsource/newsreader/latin-600.css";
+@import "@fontsource/ibm-plex-sans-arabic/400.css";
+@import "@fontsource/ibm-plex-sans-arabic/500.css";
+@import "@fontsource/ibm-plex-sans-arabic/600.css";
+@import "@fontsource/ibm-plex-sans-arabic/700.css";
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: "Inter", "IBM Plex Sans Arabic", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Newsreader", "IBM Plex Sans Arabic", ui-serif, Georgia, serif;
+  --color-sand-50: #fbfaf7;
+  --color-sand-100: #f5f2eb;
+  --color-sand-200: #e8e2d4;
+  --color-gold-500: #d4b48a;
+  --color-gold-600: #c5a47e;
+  --color-gold-700: #a68a68;
+  --color-navy-900: #0f172a;
+  --color-navy-950: #020617;
+  --color-hero-background: #000000;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+:root {
+  --cv-ink: #0f172a;
+  --cv-accent: #a68a68;
+  --cv-paper: #ffffff;
+  --cv-muted: #64748b;
+  --cv-soft: #f5f2eb;
+  --radius: 0.625rem;
+  --background: #fbfaf7;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --primary: #0f172a;
+  --primary-foreground: #fbfaf7;
+  --secondary: #f5f2eb;
+  --secondary-foreground: #0f172a;
+  --muted: #f5f2eb;
+  --muted-foreground: #64748b;
+  --accent: #c5a47e;
+  --accent-foreground: #0f172a;
+  --destructive: #b42318;
+  --destructive-foreground: #fbfaf7;
+  --border: rgba(15, 23, 42, 0.08);
+  --input: rgba(15, 23, 42, 0.12);
+  --ring: #c5a47e;
+}
+
+@layer base {
+  * { border-color: var(--color-border); }
+  body {
+    margin: 0;
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+  }
+  h1, h2, h3, .font-display { font-family: var(--font-display); }
+  input, textarea, select { min-width: 0; }
+  a, button { touch-action: manipulation; }
+}
+
+@font-face {
+  font-family: "CV Arabic";
+  src: url("/fonts/IBMPlexSansArabic-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "CV Arabic";
+  src: url("/fonts/IBMPlexSansArabic-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-display: swap;
+}
+.document-preview[dir="rtl"],
+.document-preview[dir="rtl"] * {
+  font-family: "IBM Plex Sans Arabic", "CV Arabic", var(--font-sans);
+  text-align: start;
+}
+.document-preview bdi { unicode-bidi: isolate; }
+.document-preview { overflow-wrap: anywhere; }
+.document-preview > div { min-height: inherit; }
+.document-preview section,
+.document-preview aside,
+.document-preview .flex-1 { min-width: 0; }
+.document-preview li { break-inside: avoid; }
+.document-preview h4 { break-after: avoid; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    scroll-behavior: auto !important;
+    transition: none !important;
+  }
+}
+
+.control {
+  width: 100%;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: #fbfaf7;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  outline: none;
+}
+.control:focus { box-shadow: 0 0 0 2px #c5a47e; }
+
+/* Mock interview call */
+@keyframes mock-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.012) translateY(-0.25%); } }
+@keyframes mock-talk { 0%, 100% { transform: scale(1.012); } 50% { transform: scale(1.02) translateY(-0.4%); } }
+@keyframes mock-eq { 0%, 100% { height: 4px; } 50% { height: 22px; } }
+.mock-breathe { animation: mock-breathe 6s ease-in-out infinite; transform-origin: 50% 35%; }
+.mock-breathe.mock-talking { animation: mock-talk 2.4s ease-in-out infinite; }
+.mock-eq { height: 4px; animation-name: mock-eq; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
