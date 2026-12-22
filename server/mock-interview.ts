@@ -3,6 +3,7 @@ import { AiError } from "../src/lib/ai-schemas.js";
 import { readCurrentUser } from "./auth.js";
 import { grokJson } from "./grok.js";
 import { json } from "./http.js";
+import { clientIp, overLimit } from "./store.js";
 
 const Message = z.object({
   role: z.enum(["interviewer", "candidate"]),
@@ -141,9 +142,14 @@ async function evaluate(input: Input) {
 
 export async function mockInterviewRoute(request: Request) {
   if (request.method !== "POST") return json({ error: "Method not allowed", code: "method" }, 405);
+  // Access (Free / Sign-in / Paid) is enforced by the admin tool switch in the router.
+  // Here we only cap daily use so one account cannot run up the AI bill.
   const user = await readCurrentUser(request);
-  if (!user) return json({ error: "Sign in to use the live mock interview.", code: "unauthorized" }, 401);
-  if (!user.unlocked) return json({ error: "The live mock interview is for paid members. Unlock it with 49 AED once-off lifetime access.", code: "payment_required" }, 402);
+  const who = user?.email ?? `ip:${clientIp(request)}`;
+  const dailyCap = Number(process.env.MOCK_INTERVIEW_DAILY_LIMIT) || 150;
+  if (await overLimit(`mock:${who}`, dailyCap, 60 * 60 * 24)) {
+    return json({ error: "You have reached today's mock interview limit. Please come back tomorrow.", code: "rate_limit" }, 429);
+  }
   let body: unknown;
   try {
     body = await request.json();
@@ -153,7 +159,7 @@ export async function mockInterviewRoute(request: Request) {
   const parsed = Body.safeParse(body);
   if (!parsed.success) return json({ error: "Check the interview details and try again.", code: "invalid" }, 400);
   try {
-    limit(user.email);
+    limit(who);
     return json(parsed.data.action === "turn" ? await turn(parsed.data) : await evaluate(parsed.data));
   } catch (error) {
     if (error instanceof AiError) return json({ error: error.code === "missing_key" ? "The live interviewer is not available right now. Please try again later." : error.message, code: error.code }, error.status);

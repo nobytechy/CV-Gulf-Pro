@@ -18,37 +18,46 @@ Copy `.env.example` to `.env` for local development, and set the same variables 
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `XAI_API_KEY` | For AI features | Server-only key for `https://api.x.ai/v1/chat/completions`. Do not prefix it with `VITE_`. |
-| `XAI_MODEL` | No | Defaults to `grok-3-mini`. `grok-3` is a typical alternative. |
-| `PAYNOW_INTEGRATION_ID` | For live payments | Paynow merchant id. Blank keeps checkout in demo mode. |
-| `PAYNOW_INTEGRATION_KEY` | For live payments | Paynow integration key. Server-only. |
-| `PAYNOW_RETURN_URL` | For live payments | Browser return URL after Paynow. |
-| `PAYNOW_RESULT_URL` | For live payments | Server result callback. Verify the hash here. |
+| `AUTH_SECRET` | **Yes** | Signs sessions. At least 16 random characters (`openssl rand -hex 32`). Deployed sites refuse to run without it. |
+| `UPSTASH_REDIS_REST_URL` | **Yes** | Accounts, payments, admin settings, alerts. Without Redis the app only works on one server instance. |
+| `UPSTASH_REDIS_REST_TOKEN` | **Yes** | Server-only. Move the database to pay-as-you-go before paid ads (free tier: 500K commands/month). |
+| `PAYNOW_INTEGRATION_ID` | For payments | PayNow integration id (USD integration). |
+| `PAYNOW_INTEGRATION_KEY` | For payments | PayNow integration key. Server-only. |
+| `PAYNOW_RESULT_URL` | For payments | `https://www.<domain>/api/payments/paynow/webhook` (use the domain that does not redirect). |
+| `PAYNOW_RETURN_URL` | For payments | `https://www.<domain>/dashboard?payment=return` |
+| `PAYNOW_AMOUNT` | No | Starting USD price before an admin changes it. Default `13.50`. |
+| `PRICE_LABEL` | No | Starting price label shown to customers. Default `49 AED`. |
+| `ADMIN_EMAILS` | For the admin panel | Comma-separated account emails allowed into `/admin`. |
+| `APP_URL` | No | Public site URL used in password-reset emails. Defaults to the request origin. |
+| `RESEND_API_KEY` | For email | Support emails and password-reset links. The sending domain must be verified in Resend. |
+| `SUPPORT_EMAIL`, `SUPPORT_FROM_EMAIL` | No | Support inbox and sender. |
+| `XAI_API_KEY` | For AI features | Server-only key for xAI. |
+| `XAI_MODEL` | No | AI model name. |
 | `FIRECRAWL_API_KEY` | For live job search | Blank shows a setup preview and returns no listings. |
-| `WHATSAPP_ACCESS_TOKEN` | For WhatsApp alerts | Meta Cloud API token. |
-| `WHATSAPP_PHONE_NUMBER_ID` | For WhatsApp alerts | Meta sender phone number id. |
-| `WHATSAPP_TEMPLATE_NAME` | For WhatsApp alerts | Approved template name. |
-| `UPSTASH_REDIS_REST_URL` | To store alerts | Without Redis, alerts stay in demo mode. |
-| `UPSTASH_REDIS_REST_TOKEN` | To store alerts | Server-only. |
-| `CRON_SECRET` | No | If set, `/api/cron/job-alerts` requires `Authorization: Bearer`. |
-| `AUTH_SECRET` | Recommended | Signs the HttpOnly session cookie. A preview secret is used when this is blank. |
+| `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE_NAME` | For WhatsApp alerts | Meta Cloud API. `WHATSAPP_TEMPLATE_LANG` (default `en`) must match the approved template. |
+| `CRON_SECRET` | For WhatsApp alerts | Required. Vercel sends it to the daily alert cron. |
+| `MOCK_INTERVIEW_DAILY_LIMIT` | No | Mock interview requests per account per day. Default 150. |
 
-Building, preview, and the labelled demo unlock work without Paynow, Firecrawl, or WhatsApp credentials. Demo unlock is not a payment. The jobs panel does not invent listings when Firecrawl is unset.
+Building and preview work without PayNow, Firecrawl, or WhatsApp credentials. The jobs panel does not invent listings when Firecrawl is unset.
 
 ## Developer handoff
 
-### Paynow (49 AED once)
+### PayNow (Lifetime Access)
 
-The download dialog already explains that Paynow setup is pending and offers **Preview unlock (demo)**. That flag is stored only in this browser (`cv-gulf:lifetime`) and is labelled as a preview.
+PayNow has no AED, so customers are charged in **USD** (default $13.50, shown as "49 AED (about $13.50)"). The admin panel can change the price.
 
-When the merchant account is ready:
+1. `POST /api/payments/paynow/initiate` (signed-in user) creates a reference, signs the request (SHA-512), and checks the hash on PayNow's reply before redirecting.
+2. PayNow posts the status to `PAYNOW_RESULT_URL`. The webhook accepts only hash-valid messages for references we created, confirms the status by polling PayNow, and checks the amount.
+3. `Paid`, `Awaiting Delivery` and `Delivered` unlock. `Refunded` and `Disputed` remove access.
+4. The return URL carries `?ref=`. The site polls `GET /api/payments/paynow/status`, so a slow or lost webhook never leaves a paying customer locked.
 
-1. Set `PAYNOW_INTEGRATION_ID`, `PAYNOW_INTEGRATION_KEY`, `PAYNOW_RETURN_URL`, and `PAYNOW_RESULT_URL` on Vercel.
-2. Open `server/paynow.ts` and complete the TODOs: hash the initiate request with the integration key, POST it to Paynow, and return `redirectUrl` only from Paynow's response.
-3. Implement the result URL so it checks the hash and accepts `Paid` only. Do not unlock from the browser return URL alone.
-4. Keep the demo button labelled as a preview even after Paynow is live, or remove it once real checkout is verified.
+Test mode: PayNow only completes test payments for the merchant account's own email, so sign up on the site with that email when testing.
 
-`POST /api/checkout/create-session` currently returns `mode: "demo"` and `redirectUrl: null` until that work is done. `GET /api/checkout/verify` does not mark a session paid.
+### Admin panel (`/admin`)
+
+Sign in with an account listed in `ADMIN_EMAILS`, then enter the PIN. The first PIN is **0000** and must be replaced by a strong PIN (6 to 12 digits, no repeats or runs) before anything else opens. Five wrong PINs lock admin for 15 minutes.
+
+The panel sets each tool to **Free** (anyone), **Sign-in** (any account) or **Paid** (Lifetime Access), sets the price, lists customers and payments, gives or removes Lifetime Access by hand, shows which services are connected, and logs every admin action. Switches are enforced on the server (`server/settings.ts`) and apply within a minute, with no redeploy. CV files are generated in the browser, so the download switch is enforced there.
 
 ### Firecrawl
 
@@ -62,7 +71,7 @@ With no key, both routes return `firecrawlConfigured: false`, `mode: "setup"`, a
 2. Create a template with one body variable for the job lines, and wait until it is approved.
 3. Set `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and `WHATSAPP_TEMPLATE_NAME`.
 4. Set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` so `POST /api/alerts/whatsapp` can store numbers. Without Redis or Meta, the route returns `mode: "demo"` and sends nothing.
-5. `GET /api/cron/job-alerts` runs Mondays at 08:00 UTC. It sends only when storage, Firecrawl, and WhatsApp are all configured, and only for jobs Firecrawl returned. Optional `CRON_SECRET` must match `Authorization: Bearer`.
+5. `GET /api/cron/job-alerts` runs daily at 08:00 UTC (weekly subscribers on Mondays). It sends only when storage, Firecrawl, and WhatsApp are all configured, and only for jobs Firecrawl returned. `CRON_SECRET` is required and must match `Authorization: Bearer`. Alerts need a signed-in account and are tied to it.
 6. The sender in `server/alerts.ts` posts a template message to `https://graph.facebook.com/v21.0/{WHATSAPP_PHONE_NUMBER_ID}/messages`. Adjust the template components if the approved template uses more than one variable.
 
 `GET /api/health` reports `aiConfigured`, `firecrawlConfigured`, `paynowConfigured`, `whatsappConfigured`, and `storageConfigured`. It never returns secret values.
@@ -81,11 +90,11 @@ With no key, both routes return `firecrawlConfigured: false`, `mode: "setup"`, a
 - `POST /api/cv/match` — ATS-style match against a pasted job description
 - `POST /api/cv/parse` — structure pasted text or an uploaded `.txt`, `.pdf`, or `.docx`
 - `POST /api/cv/cover-letter` — draft a cover letter from a job description (free; no Paynow step)
-- `POST /api/checkout/create-session` — Paynow stub; demo mode until credentials and the TODOs in `server/paynow.ts` are done
-- `GET /api/checkout/verify` — does not unlock until a verified Paynow result exists
+- `POST /api/payments/paynow/initiate`, `POST /api/payments/paynow/webhook`, `GET /api/payments/paynow/status` — PayNow checkout
+- `GET /api/settings` — public price and tool switches; `/api/admin/*` — admin panel API
 - `POST /api/jobs/search` and `POST /api/jobs/match` — Firecrawl search, empty setup state without a key
 - `POST /api/alerts/whatsapp` and `DELETE /api/alerts/whatsapp` — Meta WhatsApp alerts, demo mode without keys
-- `GET /api/cron/job-alerts` — Monday alert cron
+- `GET /api/cron/job-alerts` — daily alert cron (weekly subscribers on Mondays); needs `CRON_SECRET`
 
 Functions allow up to 60 seconds. Request bodies stay under Vercel’s 4.5 MB limit; uploads are rejected above 3.5 MB.
 

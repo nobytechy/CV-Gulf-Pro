@@ -1,5 +1,7 @@
 # CV Gulf Pro — Developer PayNow & Production Infrastructure Handoff
 
+> **Updated (paynow-integration branch):** the PayNow flow, environment variables and the new admin panel are described in `README.md`, which is now the source of truth. Key changes: price charged in USD (default 13.50), webhook confirms by polling PayNow and checks the amount, return page confirms payment, refunds and disputes remove access, `AUTH_SECRET` and `CRON_SECRET` are required, and `/admin` controls prices and Free / Sign-in / Paid per tool.
+
 ## 1. Tech Stack
 - **Language:** TypeScript (strict mode)
 - **Frontend:** React 19, Vite 6, Tailwind CSS 4, React Router 7

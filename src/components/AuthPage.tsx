@@ -55,6 +55,7 @@ export function AuthPage() {
             <label className="block text-sm"><span className="text-[10px] font-bold tracking-wider uppercase">Email</span><input type="email" className={`${input} mt-1`} value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
             <label className="block text-sm"><span className="text-[10px] font-bold tracking-wider uppercase">Password</span><input type="password" minLength={tab === "signup" ? 8 : 1} className={`${input} mt-1`} value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
           </div>
+          {tab === "login" && <p className="mt-3 text-end text-xs"><Link to="/forgot-password" className="font-semibold text-gold-700">Forgot password?</Link></p>}
           {error && <p className="mt-4 text-sm text-red-800">{error}</p>}
           <button type="submit" disabled={busy} className="mt-6 w-full rounded-xl bg-navy-900 py-3 text-sm font-semibold text-sand-50 disabled:opacity-60">{busy ? "Please wait…" : tab === "signup" ? "Create account" : "Log in"}</button>
           <p className="mt-4 text-center text-xs text-navy-900/50">Need help with a payment? <Link to="/support" className="font-semibold text-gold-700">Contact support</Link></p>

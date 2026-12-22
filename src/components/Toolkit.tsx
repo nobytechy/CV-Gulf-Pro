@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowRight, CalendarSearch, Check, Copy, ExternalLink, Lock, Mic, Sparkles, Timer, Trophy } from "lucide-react";
 import { SiteFooter, SiteHeader } from "./SiteHeader";
 import { useAuth } from "../lib/session";
+import { toolGate, useSiteSettings } from "../lib/site-settings";
 
 const prep = [
   "Map the job's top five requirements to examples from your own experience. Be honest about gaps.",
@@ -154,6 +155,7 @@ function NetworkingEvents() {
 
 export function Toolkit() {
   const auth = useAuth();
+  const siteSettings = useSiteSettings();
   return (
     <div className="min-h-screen bg-sand-50 text-navy-900">
       <SiteHeader />
@@ -212,7 +214,7 @@ export function Toolkit() {
                 <li className="flex list-none items-center gap-2"><Mic className="size-4 text-gold-500" /> Speak or type</li>
                 <li className="flex list-none items-center gap-2"><Trophy className="size-4 text-gold-500" /> Instant scorecard</li>
               </ul>
-              <Link to="/mock-interview" className="mt-8 inline-flex items-center gap-2 rounded-xl bg-gold-600 px-6 py-3.5 text-sm font-semibold text-navy-950 no-underline shadow-lg shadow-gold-600/20">{auth.user?.unlocked ? "Start your mock interview" : "Unlock with 49 AED once-off · Lifetime access"} <ArrowRight className="size-4" /></Link>
+              <Link to="/mock-interview" className="mt-8 inline-flex items-center gap-2 rounded-xl bg-gold-600 px-6 py-3.5 text-sm font-semibold text-navy-950 no-underline shadow-lg shadow-gold-600/20">{toolGate(siteSettings, "mock_interview", auth.user) === "paid" ? `Unlock with ${siteSettings.priceLabel} once-off · Lifetime access` : "Start your mock interview"} <ArrowRight className="size-4" /></Link>
             </div>
             <div className="relative h-64 lg:h-full lg:min-h-[420px]">
               <img src="/images/mock-interviewer-avatar.jpg" alt="David Mercer, your mock interviewer" className="absolute inset-0 h-full w-full object-cover" />

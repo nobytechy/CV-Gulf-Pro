@@ -13,7 +13,10 @@ export type AiCode =
   | "timeout"
   | "network"
   | "not_found"
-  | "method";
+  | "method"
+  | "payment_required"
+  | "login_required"
+  | "storage_unavailable";
 
 export class ClientError extends Error {
   code: AiCode;
