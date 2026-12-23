@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from
 import { z } from "zod";
 import { sendEmail } from "./email.js";
 import { json } from "./http.js";
-import { clientIp, overLimit, parseJson, redisStrict, StorageError, storageConfigured } from "./store.js";
+import { clientIp, isDeployed, overLimit, parseJson, redisStrict, StorageError, storageConfigured } from "./store.js";
 
 const SESSION = "cvgulf_session";
 const ACCOUNT = "cvgulf_account";
@@ -52,7 +52,7 @@ function secret() {
   const value = process.env.SESSION_SECRET?.trim() || process.env.AUTH_SECRET?.trim();
   if (value && value.length >= 16) return value;
   // Never run a deployed site on a guessable secret: anyone could forge Lifetime Access.
-  if (process.env.VERCEL || process.env.NODE_ENV === "production") {
+  if (isDeployed()) {
     throw new Error("AUTH_SECRET is missing or shorter than 16 characters. Set it on the server.");
   }
   return "local-development-only-secret";
@@ -312,7 +312,7 @@ async function handleAuth(request: Request, action: AuthAction): Promise<Respons
       return json({ user, payment: "verified" });
     }
     // Unverified unlocks only for local development (never set ALLOW_DEMO_UNLOCK on Vercel).
-    if (process.env.ALLOW_DEMO_UNLOCK !== "true" || process.env.VERCEL) {
+    if (process.env.ALLOW_DEMO_UNLOCK !== "true" || isDeployed()) {
       return json(
         { error: "Payment verification is required to unlock Lifetime Access. Complete PayNow checkout to activate your account.", code: "payment_required" },
         402,

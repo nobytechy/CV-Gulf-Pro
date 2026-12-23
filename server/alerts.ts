@@ -109,7 +109,8 @@ export async function jobAlertsCronRoute(request: Request) {
   let checked = 0;
   const weekday = new Date().getUTCDay();
   const startedAt = Date.now();
-  const budgetMs = 50_000;
+  // Vercel allows 60 s; the Netlify scheduler sends a smaller budget (30 s limit).
+  const budgetMs = Math.min(Number(request.headers.get("x-cron-budget-ms")) || 50_000, 50_000);
   const queue = [...index];
   // Five at a time, and stop before the 60-second function limit; the rest go next run.
   async function worker() {
