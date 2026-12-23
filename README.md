@@ -42,6 +42,10 @@ Building and preview work without PayNow, Firecrawl, or WhatsApp credentials. Th
 
 ## Developer handoff
 
+### Hosting on Netlify
+
+The same code also runs on Netlify. `netlify.toml` builds the site into `dist`, sends `/api/*` to `netlify/functions/api.mts` (which calls the same router as the Vercel functions), and `netlify/functions/job-alerts-cron.mts` runs the WhatsApp alerts daily at 08:00 UTC. Set the same environment variables in Netlify; use your Netlify address in `PAYNOW_RESULT_URL` and `PAYNOW_RETURN_URL`.
+
 ### PayNow (Lifetime Access)
 
 PayNow has no AED, so customers are charged in **USD** (default $13.50, shown as "49 AED (about $13.50)"). The admin panel can change the price.

@@ -86,6 +86,19 @@ export async function overLimit(key: string, max: number, windowSeconds: number)
 }
 
 export function clientIp(request: Request) {
+  const netlify = request.headers.get("x-nf-client-connection-ip");
+  if (netlify) return netlify.trim();
   const forwarded = request.headers.get("x-forwarded-for");
   return forwarded?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "local";
+}
+
+/** True on any hosted deployment (Vercel, Netlify or another serverless host), false on a local machine. */
+export function isDeployed() {
+  return Boolean(
+    process.env.VERCEL ||
+      process.env.NETLIFY ||
+      process.env.SITE_ID ||
+      process.env.AWS_LAMBDA_FUNCTION_NAME ||
+      process.env.NODE_ENV === "production",
+  );
 }
