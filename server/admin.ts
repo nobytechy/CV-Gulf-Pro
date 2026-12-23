@@ -16,7 +16,13 @@ import { json } from "./http.js";
 import { listPayments } from "./payments-paynow.js";
 import { readSettings, saveSettings, TOOLS, type ToolId, type ToolMode } from "./settings.js";
 import { platformStatus } from "./status.js";
-import { overLimit, parseJson, redisStrict, StorageError, storageConfigured } from "./store.js";
+import { clearHits, hitCount, overLimit, parseJson, redisStrict, StorageError, storageConfigured } from "./store.js";
+
+const PIN_TRIES = 5;
+const PIN_LOCK_SECONDS = 900;
+const locked = async (email: string) => (await hitCount(`admin-pin:${email}`, PIN_LOCK_SECONDS)) >= PIN_TRIES;
+const wrongPin = (email: string) => overLimit(`admin-pin:${email}`, PIN_TRIES, PIN_LOCK_SECONDS);
+const rightPin = (email: string) => clearHits(`admin-pin:${email}`, PIN_LOCK_SECONDS);
 
 /**
  * Admin panel API (/api/admin/*).
@@ -133,12 +139,17 @@ async function handle(request: Request, action: string): Promise<Response> {
     if (adminEmails().length === 0) return json({ error: "No admin is set up yet. Add ADMIN_EMAILS on the server.", code: "not_configured" }, 503);
     const user = await adminUser(request);
     if (!user) return json({ error: "Sign in with an admin account first.", code: "forbidden" }, 403);
-    if (await overLimit(`admin-pin:${user.email}`, 5, 900)) {
+    // Only wrong PINs count towards the lock; a correct PIN resets the count.
+    if (await locked(user.email)) {
       return json({ error: "Too many wrong PINs. Admin is locked for 15 minutes.", code: "rate_limit" }, 429);
     }
     const input = z.object({ pin: z.string().trim().max(12) }).safeParse(await body(request));
     const pin = await readPin();
-    if (!input.success || !pinMatches(input.data.pin, pin)) return json({ error: "Wrong PIN.", code: "unauthorized" }, 401);
+    if (!input.success || !pinMatches(input.data.pin, pin)) {
+      await wrongPin(user.email);
+      return json({ error: "Wrong PIN.", code: "unauthorized" }, 401);
+    }
+    await rightPin(user.email);
     await audit(user.email, "login", {});
     return setAdminCookie(request, user.email, pin, { ok: true, mustChangePin: pin === null });
   }
@@ -156,9 +167,13 @@ async function handle(request: Request, action: string): Promise<Response> {
     if (request.method !== "POST") return json({ error: "Method not allowed", code: "method" }, 405);
     const input = z.object({ currentPin: z.string().trim().max(12), newPin: z.string().trim().max(12) }).safeParse(await body(request));
     if (!input.success) return json({ error: "Enter the current PIN and a new PIN.", code: "invalid" }, 400);
-    if (await overLimit(`admin-pin:${session.email}`, 5, 900)) return json({ error: "Too many wrong PINs. Admin is locked for 15 minutes.", code: "rate_limit" }, 429);
+    if (await locked(session.email)) return json({ error: "Too many wrong PINs. Admin is locked for 15 minutes.", code: "rate_limit" }, 429);
     const current = await readPin();
-    if (!pinMatches(input.data.currentPin, current)) return json({ error: "The current PIN is wrong.", code: "unauthorized" }, 401);
+    if (!pinMatches(input.data.currentPin, current)) {
+      await wrongPin(session.email);
+      return json({ error: "The current PIN is wrong.", code: "unauthorized" }, 401);
+    }
+    await rightPin(session.email);
     const problem = pinProblem(input.data.newPin);
     if (problem) return json({ error: problem, code: "invalid" }, 400);
     const salt = randomBytes(16).toString("base64url");

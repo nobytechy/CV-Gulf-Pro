@@ -85,6 +85,26 @@ export async function overLimit(key: string, max: number, windowSeconds: number)
   return recent.length > max;
 }
 
+/** Current count for `key` in this window, without adding a hit. */
+export async function hitCount(key: string, windowSeconds: number): Promise<number> {
+  if (storageConfigured()) {
+    const bucket = Math.floor(Date.now() / (windowSeconds * 1000));
+    const count = Number(await redis(["GET", `cvgulf:lim:${key}:${bucket}`]));
+    if (Number.isFinite(count)) return count;
+  }
+  const now = Date.now();
+  return (localHits.get(key) ?? []).filter((stamp) => now - stamp < windowSeconds * 1000).length;
+}
+
+/** Clears the counter for `key` (e.g. after a correct PIN). */
+export async function clearHits(key: string, windowSeconds: number) {
+  if (storageConfigured()) {
+    const bucket = Math.floor(Date.now() / (windowSeconds * 1000));
+    await redis(["DEL", `cvgulf:lim:${key}:${bucket}`]);
+  }
+  localHits.delete(key);
+}
+
 export function clientIp(request: Request) {
   const netlify = request.headers.get("x-nf-client-connection-ip");
   if (netlify) return netlify.trim();

@@ -59,7 +59,7 @@ Test mode: PayNow only completes test payments for the merchant account's own em
 
 ### Admin panel (`/admin`)
 
-Sign in with an account listed in `ADMIN_EMAILS`, then enter the PIN. The first PIN is **0000** and must be replaced by a strong PIN (6 to 12 digits, no repeats or runs) before anything else opens. Five wrong PINs lock admin for 15 minutes.
+Sign in with an account listed in `ADMIN_EMAILS`, then enter the PIN. The first PIN is **0000** and must be replaced by a strong PIN (6 to 12 digits, no repeats or runs) before anything else opens. Five wrong PINs in a row lock admin for 15 minutes (correct PINs never count). **Forgot the PIN?** In the Upstash console CLI run `DEL cvgulf:admin:pin`; the PIN goes back to 0000 and must be changed again on the next sign-in. Only someone with Upstash access can do this.
 
 The panel sets each tool to **Free** (anyone), **Sign-in** (any account) or **Paid** (Lifetime Access), sets the price, lists customers and payments, gives or removes Lifetime Access by hand, shows which services are connected, and logs every admin action. Switches are enforced on the server (`server/settings.ts`) and apply within a minute, with no redeploy. CV files are generated in the browser, so the download switch is enforced there.
 
