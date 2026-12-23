@@ -177,6 +177,17 @@ describe("tool switches and admin", () => {
     expect(gated.status).toBe(401);
   });
 
+  test("correct PINs never lock admin; five wrong ones do", async () => {
+    const { email, jar } = await signup("Pin Test");
+    process.env.ADMIN_EMAILS = email;
+    const login = (pin: string, cookie = jar) => route(new Request("http://local/api/admin/login", { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ pin }) }));
+    // The admin test above already changed the PIN to 804613 in this module.
+    expect((await login("804613")).status).toBe(200);
+    for (let i = 0; i < 8; i += 1) expect((await login("804613")).status).toBe(200);
+    for (let i = 0; i < 5; i += 1) expect((await login("999999")).status).toBe(401);
+    expect((await login("804613")).status).toBe(429);
+  });
+
   test("strong PIN rules", () => {
     expect(pinProblem("0000")).not.toBeNull();
     expect(pinProblem("111111")).not.toBeNull();

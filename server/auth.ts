@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from
 import { z } from "zod";
 import { sendEmail } from "./email.js";
 import { json } from "./http.js";
-import { clientIp, isDeployed, overLimit, parseJson, redisStrict, StorageError, storageConfigured } from "./store.js";
+import { clearHits, clientIp, hitCount, isDeployed, overLimit, parseJson, redisStrict, StorageError, storageConfigured } from "./store.js";
 
 const SESSION = "cvgulf_session";
 const ACCOUNT = "cvgulf_account";
@@ -391,13 +391,16 @@ async function handleAuth(request: Request, action: AuthAction): Promise<Respons
   const parsed = LoginInput.safeParse(raw);
   if (!parsed.success) return json({ error: "Check the email and password.", code: "invalid" }, 400);
   const email = parsed.data.email.toLowerCase();
-  if ((await overLimit(`login-ip:${ip}`, 30, 600)) || (await overLimit(`login:${email}`, 10, 600))) {
+  // Only failed sign-ins count towards the per-account lock; a correct password resets it.
+  if ((await overLimit(`login-ip:${ip}`, 30, 600)) || (await hitCount(`login:${email}`, 600)) >= 10) {
     return json({ error: "Too many sign-in attempts. Please wait 10 minutes, or reset your password.", code: "rate_limit" }, 429);
   }
   const account = await readAccount(request, email);
   if (!account || !passwordMatches(parsed.data.password, account)) {
+    await overLimit(`login:${email}`, 10, 600);
     return json({ error: "That email and password do not match an account.", code: "unauthorized" }, 401);
   }
+  await clearHits(`login:${email}`, 600);
   account.unlocked = await hasVerifiedEntitlement(email) || (!storageConfigured() && account.unlocked);
   return authResponse(request, account, 200, { user: publicUser(account) });
 }
