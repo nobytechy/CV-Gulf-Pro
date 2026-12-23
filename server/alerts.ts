@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { json } from "./http.js";
 import { searchLiveJobs } from "./jobs.js";
+import { readCurrentUser } from "./auth.js";
 import { platformStatus } from "./status.js";
+import { redis as sharedRedis } from "./store.js";
 
 const AlertInput = z.object({
   phone: z.string().trim().min(8).max(20),
@@ -11,7 +13,9 @@ const AlertInput = z.object({
   active: z.boolean().default(true),
 });
 
-export type AlertRecord = z.infer<typeof AlertInput> & { phoneKey: string; updatedAt: number };
+export type AlertRecord = z.infer<typeof AlertInput> & { phoneKey: string; updatedAt: number; ownerEmail?: string };
+
+const PHONES = "cvgulf:alert-phones";
 
 /**
  * WhatsApp Business Cloud API (Meta) adapter.
@@ -41,7 +45,10 @@ export async function whatsAppAlertRoute(request: Request) {
   if (!phoneKey.startsWith("971")) {
     return json({ error: "Use a UAE mobile number, starting with +971.", code: "invalid" }, 400);
   }
-  const record: AlertRecord = { ...parsed.data, phone: `+${phoneKey}`, phoneKey, updatedAt: Date.now() };
+  // Alerts are always tied to a signed-in account, so nobody can subscribe a stranger's number.
+  const user = await readCurrentUser(request);
+  if (!user) return json({ error: "Please sign in to set up WhatsApp alerts.", code: "login_required" }, 401);
+  const record: AlertRecord = { ...parsed.data, phone: `+${phoneKey}`, phoneKey, updatedAt: Date.now(), ownerEmail: user.email };
   const status = platformStatus();
   if (!status.storageConfigured || !status.whatsappConfigured) {
     return json({
@@ -52,10 +59,12 @@ export async function whatsAppAlertRoute(request: Request) {
       notice: "Demo mode. The alert was not stored and no WhatsApp message was sent.",
     });
   }
+  const existing = await readAlert(phoneKey);
+  if (existing?.ownerEmail && existing.ownerEmail !== user.email) {
+    return json({ error: "That WhatsApp number is already linked to another account.", code: "invalid" }, 409);
+  }
   await redis(["SET", `cvgulf:alert:${phoneKey}`, JSON.stringify(record)]);
-  const index = await readIndex();
-  if (!index.includes(phoneKey)) index.push(phoneKey);
-  await redis(["SET", "cvgulf:alert-index", JSON.stringify(index)]);
+  await redis(["SADD", PHONES, phoneKey]);
   return json({ ...status, saved: true, mode: "live" as const, record, notice: "Alert saved. Messages send only after the template is approved." });
 }
 
@@ -71,9 +80,14 @@ async function removeAlert(request: Request) {
   const phoneKey = normalisePhone(phone.data.phone);
   const status = platformStatus();
   if (!status.storageConfigured) return json({ ...status, removed: false, mode: "demo" as const });
+  const user = await readCurrentUser(request);
+  if (!user) return json({ error: "Please sign in to manage WhatsApp alerts.", code: "login_required" }, 401);
+  const existing = await readAlert(phoneKey);
+  if (existing?.ownerEmail && existing.ownerEmail !== user.email) {
+    return json({ error: "That WhatsApp number belongs to another account.", code: "forbidden" }, 403);
+  }
   await redis(["DEL", `cvgulf:alert:${phoneKey}`]);
-  const index = (await readIndex()).filter((item) => item !== phoneKey);
-  await redis(["SET", "cvgulf:alert-index", JSON.stringify(index)]);
+  await redis(["SREM", PHONES, phoneKey]);
   return json({ ...status, removed: true, mode: "live" as const });
 }
 
@@ -81,31 +95,41 @@ export async function jobAlertsCronRoute(request: Request) {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return json({ error: "Method not allowed", code: "method" }, 405);
   }
+  // Always require the secret: an open cron endpoint would let anyone trigger mass WhatsApp sends.
   const secret = process.env.CRON_SECRET?.trim();
-  if (secret) {
-    const header = request.headers.get("authorization") ?? "";
-    if (header !== `Bearer ${secret}`) return json({ error: "Unauthorized", code: "unauthorized" }, 401);
-  }
+  if (!secret) return json({ error: "CRON_SECRET is not set on the server.", code: "not_configured" }, 503);
+  const header = request.headers.get("authorization") ?? "";
+  if (header !== `Bearer ${secret}`) return json({ error: "Unauthorized", code: "unauthorized" }, 401);
   const status = platformStatus();
   if (!status.storageConfigured || !status.firecrawlConfigured || !status.whatsappConfigured) {
     return json({ ...status, sent: 0, checked: 0, mode: "demo" as const });
   }
   const index = await readIndex();
   let sent = 0;
+  let checked = 0;
   const weekday = new Date().getUTCDay();
-  for (const phoneKey of index) {
-    const raw = await redis(["GET", `cvgulf:alert:${phoneKey}`]);
-    if (typeof raw !== "string") continue;
-    const alert = JSON.parse(raw) as AlertRecord;
-    if (!alert.active) continue;
-    if (alert.frequency === "weekly" && weekday !== 1) continue;
-    const found = await searchLiveJobs(alert.roles.split(",")[0]?.trim() || alert.roles, alert.emirate, 3);
-    if (found.mode !== "live" || found.jobs.length === 0) continue;
-    const lines = found.jobs.map((job) => `${job.title} — ${job.url}`).join("\n");
-    const ok = await sendTemplate(alert.phone, lines);
-    if (ok) sent += 1;
+  const startedAt = Date.now();
+  const budgetMs = 50_000;
+  const queue = [...index];
+  // Five at a time, and stop before the 60-second function limit; the rest go next run.
+  async function worker() {
+    while (queue.length > 0 && Date.now() - startedAt < budgetMs) {
+      const phoneKey = queue.shift()!;
+      const alert = await readAlert(phoneKey);
+      if (!alert?.active) continue;
+      if (alert.frequency === "weekly" && weekday !== 1) continue;
+      checked += 1;
+      try {
+        const found = await searchLiveJobs(alert.roles.split(",")[0]?.trim() || alert.roles, alert.emirate, 3);
+        if (found.mode !== "live" || found.jobs.length === 0) continue;
+        if (await sendTemplate(alert.phone, templateText(found.jobs))) sent += 1;
+      } catch {
+        // one failed number must not stop the others
+      }
+    }
   }
-  return json({ ...status, sent, checked: index.length, mode: "live" as const });
+  await Promise.all(Array.from({ length: 5 }, worker));
+  return json({ ...status, sent, checked, remaining: queue.length, mode: "live" as const });
 }
 
 async function sendTemplate(to: string, bodyText: string) {
@@ -125,11 +149,11 @@ async function sendTemplate(to: string, bodyText: string) {
       type: "template",
       template: {
         name: template,
-        language: { code: "en" },
+        language: { code: process.env.WHATSAPP_TEMPLATE_LANG?.trim() || "en" },
         components: [
           {
             type: "body",
-            parameters: [{ type: "text", text: bodyText.slice(0, 900) }],
+            parameters: [{ type: "text", text: bodyText }],
           },
         ],
       },
@@ -138,29 +162,46 @@ async function sendTemplate(to: string, bodyText: string) {
   return response.ok;
 }
 
-async function readIndex() {
-  const raw = await redis(["GET", "cvgulf:alert-index"]);
-  if (typeof raw !== "string" || !raw) return [] as string[];
+/** WhatsApp rejects template parameters containing new lines, tabs or 4+ spaces. */
+export function templateText(jobs: { title: string; url: string }[]) {
+  return jobs
+    .map((job) => `${job.title} - ${job.url}`)
+    .join(" | ")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/ {2,}/g, " ")
+    .trim()
+    .slice(0, 900);
+}
+
+async function readAlert(phoneKey: string): Promise<AlertRecord | null> {
+  const raw = await redis(["GET", `cvgulf:alert:${phoneKey}`]);
+  if (typeof raw !== "string") return null;
   try {
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : [];
+    return JSON.parse(raw) as AlertRecord;
   } catch {
-    return [];
+    return null;
   }
 }
 
-async function redis(command: string[]) {
-  const url = process.env.UPSTASH_REDIS_REST_URL?.replace(/\/$/, "");
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return null;
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify(command),
-  });
-  if (!response.ok) return null;
-  const payload = (await response.json()) as { result?: unknown };
-  return payload.result ?? null;
+/** Subscriber phones as a Redis set (safe under simultaneous sign-ups); migrates the old JSON list once. */
+async function readIndex() {
+  const legacy = await redis(["GET", "cvgulf:alert-index"]);
+  if (typeof legacy === "string" && legacy) {
+    try {
+      const parsed = JSON.parse(legacy) as unknown;
+      const phones = Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+      if (phones.length) await redis(["SADD", PHONES, ...phones]);
+      await redis(["DEL", "cvgulf:alert-index"]);
+    } catch {
+      // ignore a corrupt legacy list
+    }
+  }
+  const members = await redis(["SMEMBERS", PHONES]);
+  return Array.isArray(members) ? members.filter((item): item is string => typeof item === "string") : [];
+}
+
+function redis(command: string[]) {
+  return sharedRedis(command);
 }
 
 function normalisePhone(value: string) {

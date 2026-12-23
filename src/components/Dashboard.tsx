@@ -7,6 +7,7 @@ import { openSavedCv } from "../lib/drafts";
 import { deliverFile } from "../lib/export/download";
 import { deleteSavedCv, deleteVideo, listSavedCvs, readVideo, saveVideo, savedCvRecord, upsertSavedCv, type SavedCv, type VideoProfile } from "../lib/library";
 import { useAuth } from "../lib/session";
+import { toolGate, useSiteSettings } from "../lib/site-settings";
 
 const prompts = [
   "Who you are, the emirate you want, and the role.",
@@ -36,6 +37,7 @@ export function Dashboard() {
 
 function MemberStudio() {
   const auth = useAuth();
+  const siteSettings = useSiteSettings();
   const email = auth.user!.email;
   const [rows, setRows] = useState<SavedCv[]>([]);
   const [video, setVideo] = useState<VideoProfile | null>(null);
@@ -61,7 +63,7 @@ function MemberStudio() {
   }
 
   function download(record: SavedCv, format: "pdf" | "docx") {
-    if (!auth.user?.unlocked) {
+    if (toolGate(siteSettings, "cv_download", auth.user)) {
       pending.current = { record, format };
       setPayOpen(true);
       return;
@@ -73,8 +75,11 @@ function MemberStudio() {
     setPayBusy(true);
     setPayError(null);
     try {
-      if (input.mode === "login") await auth.login({ email: input.email, password: input.password });
-      await auth.unlock();
+      let current = auth.user;
+      if (input.mode === "signup") current = await auth.signup({ name: input.name, email: input.email, password: input.password });
+      if (input.mode === "login") current = await auth.login({ email: input.email, password: input.password });
+      // Goes to PayNow only when downloads are Paid; unlock() never returns while redirecting.
+      if (toolGate(siteSettings, "cv_download", current)) await auth.unlock();
       setPayOpen(false);
       const next = pending.current;
       pending.current = null;
@@ -94,7 +99,7 @@ function MemberStudio() {
         <section className="rounded-2xl bg-navy-950 p-6 text-sand-50">
           <div className="grid gap-6 md:grid-cols-2">
             <div><div className="text-[10px] tracking-widest text-gold-500 uppercase">Account</div><div className="mt-2 font-semibold break-all">{email}</div></div>
-            <div><div className="text-[10px] tracking-widest text-gold-500 uppercase">Lifetime access</div><div className="mt-2">{auth.user?.unlocked ? "Active on this account" : "Not yet on this account"}</div></div>
+            <div><div className="text-[10px] tracking-widest text-gold-500 uppercase">Lifetime access</div><div className="mt-2">{auth.user?.unlocked ? "Active on this account" : auth.confirmingPayment ? "Confirming your payment with PayNow…" : "Not yet on this account"}</div></div>
           </div>
           <div className="mt-6 flex flex-wrap gap-2 text-sm">{[["/builder", "Builder"], ["/cover-letter", "Cover letter"], ["/resignation-letter", "Resignation"], ["/salary-guide", "Salary guide"], ["/uae-guide", "UAE visa guide"], ["/jobs", "Live jobs"], ["/toolkit", "Free toolkit"], ["/applications", "My applications"], ["/mock-interview", "Mock interview"], ["/support", "Support"]].map(([to, label]) => <Link key={to} to={to} className="rounded-full bg-white/10 px-3 py-1 text-sand-50 no-underline">{label}</Link>)}</div>
         </section>

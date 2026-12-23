@@ -2,6 +2,8 @@ import { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster } from "sonner";
 import { Applications } from "./components/Applications";
+import { ForgotPassword, ResetPassword } from "./components/AccountRecovery";
+import { Admin } from "./components/Admin";
 import { AuthPage } from "./components/AuthPage";
 import { Builder } from "./components/Builder";
 import { CoverLetter } from "./components/CoverLetter";
@@ -17,6 +19,7 @@ import { Toolkit } from "./components/Toolkit";
 import { UaeGuide } from "./components/UaeGuide";
 import { LocaleProvider, useLocale } from "./lib/i18n";
 import { AuthProvider } from "./lib/session";
+import { SiteSettingsProvider } from "./lib/site-settings";
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -35,6 +38,7 @@ export function App() {
   return (
     <LocaleProvider>
       <AuthProvider>
+      <SiteSettingsProvider>
       <BrowserRouter>
         <ScrollToTop />
         <Routes>
@@ -55,9 +59,13 @@ export function App() {
           <Route path="/auth" element={<AuthPage />} />
           <Route path="/login" element={<AuthPage />} />
           <Route path="/signup" element={<AuthPage />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/admin" element={<Admin />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
+      </SiteSettingsProvider>
       </AuthProvider>
       <ToastHost />
     </LocaleProvider>

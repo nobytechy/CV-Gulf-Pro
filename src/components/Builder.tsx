@@ -16,6 +16,7 @@ import { patchCv, type CV, type TemplateId } from "../lib/builder-model";
 import { useDrafts } from "../lib/drafts";
 import { savedCvRecord, upsertSavedCv } from "../lib/library";
 import { useAuth } from "../lib/session";
+import { toolGate, useSiteSettings } from "../lib/site-settings";
 import { documentValue, drivingOptions, noticeOptions, resolveOption, suggestSector, visaOptions } from "../lib/options";
 
 const inputCls = "w-full px-3 py-2 bg-sand-50 border border-navy-900/10 rounded-lg text-sm focus:ring-2 focus:ring-gold-600 focus:border-transparent outline-none";
@@ -31,6 +32,7 @@ export function Builder() {
   const [params] = useSearchParams();
   const [exporting, setExporting] = useState<"pdf" | "docx" | null>(null);
   const auth = useAuth();
+  const siteSettings = useSiteSettings();
   const [payOpen, setPayOpen] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
   const [payBusy, setPayBusy] = useState(false);
@@ -87,7 +89,7 @@ export function Builder() {
   }
 
   function download(format: "pdf" | "docx") {
-    if (!auth.user?.unlocked) {
+    if (toolGate(siteSettings, "cv_download", auth.user)) {
       setPayError(null);
       setPending(format);
       setPayOpen(true);
@@ -100,9 +102,11 @@ export function Builder() {
     setPayBusy(true);
     setPayError(null);
     try {
-      if (input.mode === "signup") await auth.signup({ name: input.name, email: input.email, password: input.password });
-      if (input.mode === "login") await auth.login({ email: input.email, password: input.password });
-      await auth.unlock();
+      let current = auth.user;
+      if (input.mode === "signup") current = await auth.signup({ name: input.name, email: input.email, password: input.password });
+      if (input.mode === "login") current = await auth.login({ email: input.email, password: input.password });
+      // Goes to PayNow only when downloads are Paid; unlock() never returns while redirecting.
+      if (toolGate(siteSettings, "cv_download", current)) await auth.unlock();
       setPayOpen(false);
       const format = pending;
       setPending(null);

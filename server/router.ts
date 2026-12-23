@@ -22,6 +22,32 @@ const routes: Record<string, (request: Request) => Promise<Response>> = {
 
 export async function route(request: Request) {
   const pathname = new URL(request.url).pathname.replace(/\/$/, "") || "/";
+  try {
+    return await dispatch(request, pathname);
+  } catch (error) {
+    const { StorageError } = await import("./store.js");
+    if (error instanceof StorageError) return json({ error: error.message, code: "storage_unavailable" }, 503);
+    console.error("Route failed", pathname, error instanceof Error ? error.message : "");
+    return json({ error: "Something went wrong. Please try again.", code: "upstream" }, 500);
+  }
+}
+
+async function dispatch(request: Request, pathname: string): Promise<Response> {
+  // Admin-controlled Free / Sign-in / Paid switch for each tool (see server/settings.ts).
+  const { toolForPath, checkTool } = await import("./settings.js");
+  const tool = toolForPath(pathname);
+  if (tool && request.method !== "OPTIONS") {
+    const blocked = await checkTool(request, tool);
+    if (blocked) return blocked;
+  }
+  if (pathname === "/api/settings") {
+    const { publicSettingsRoute } = await import("./settings.js");
+    return publicSettingsRoute(request);
+  }
+  if (pathname.startsWith("/api/admin/")) {
+    const { adminRoute } = await import("./admin.js");
+    return adminRoute(request, pathname.slice("/api/admin/".length));
+  }
   if (pathname === "/api/health") {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return json({ error: "Method not allowed", code: "method" }, 405);
@@ -64,10 +90,11 @@ export async function route(request: Request) {
     const { libraryRoute } = await import("./library.js");
     return libraryRoute(request);
   }
-  if (pathname === "/api/auth/signup" || pathname === "/api/auth/login" || pathname === "/api/auth/logout" || pathname === "/api/auth/me" || pathname === "/api/auth/unlock") {
+  const authActions = ["signup", "login", "logout", "me", "unlock", "forgot", "reset"] as const;
+  const authAction = authActions.find((action) => pathname === `/api/auth/${action}`);
+  if (authAction) {
     const { authRoute } = await import("./auth.js");
-    const action = pathname.slice("/api/auth/".length) as "signup" | "login" | "logout" | "me" | "unlock";
-    return authRoute(request, action);
+    return authRoute(request, authAction);
   }
   if (pathname === "/api/payments/paynow/initiate") {
     const { paynowInitiateRoute } = await import("./payments-paynow.js");
@@ -77,13 +104,9 @@ export async function route(request: Request) {
     const { paynowWebhookRoute } = await import("./payments-paynow.js");
     return paynowWebhookRoute(request);
   }
-  if (pathname === "/api/checkout/create-session") {
-    const { createCheckoutRoute } = await import("./checkout.js");
-    return createCheckoutRoute(request);
-  }
-  if (pathname === "/api/checkout/verify") {
-    const { verifyCheckoutRoute } = await import("./checkout.js");
-    return verifyCheckoutRoute(request);
+  if (pathname === "/api/payments/paynow/status") {
+    const { paynowStatusRoute } = await import("./payments-paynow.js");
+    return paynowStatusRoute(request);
   }
   if (pathname === "/api/jobs/search") {
     const { searchJobsRoute } = await import("./jobs.js");

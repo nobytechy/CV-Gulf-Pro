@@ -6,6 +6,7 @@ import { MembershipModal } from "./MembershipModal";
 import { SiteFooter, SiteHeader } from "./SiteHeader";
 import { uaeSectors } from "../lib/options";
 import { useAuth } from "../lib/session";
+import { toolGate, useSiteSettings } from "../lib/site-settings";
 
 const CALL_SECONDS = 300;
 const AVATAR = "/images/mock-interviewer-avatar.jpg";
@@ -79,8 +80,9 @@ async function callApi<T>(body: Record<string, unknown>): Promise<T> {
 
 export function MockInterview() {
   const auth = useAuth();
+  const siteSettings = useSiteSettings();
   if (!auth.ready) return <div className="min-h-screen bg-navy-950" />;
-  if (!auth.user?.unlocked) return <LockedPreview />;
+  if (toolGate(siteSettings, "mock_interview", auth.user)) return <LockedPreview />;
   return <Studio />;
 }
 
@@ -88,6 +90,7 @@ export function MockInterview() {
 
 function LockedPreview() {
   const auth = useAuth();
+  const siteSettings = useSiteSettings();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -96,9 +99,11 @@ function LockedPreview() {
     setBusy(true);
     setError(null);
     try {
-      if (input.mode === "signup") await auth.signup({ name: input.name, email: input.email, password: input.password });
-      if (input.mode === "login") await auth.login({ email: input.email, password: input.password });
-      await auth.unlock();
+      let current = auth.user;
+      if (input.mode === "signup") current = await auth.signup({ name: input.name, email: input.email, password: input.password });
+      if (input.mode === "login") current = await auth.login({ email: input.email, password: input.password });
+      // Goes to PayNow only when the interview is Paid; unlock() never returns while redirecting.
+      if (toolGate(siteSettings, "mock_interview", current)) await auth.unlock();
       setOpen(false);
       toast.success("Lifetime access is on your account. Your interview room is ready.");
     } catch (caught) {

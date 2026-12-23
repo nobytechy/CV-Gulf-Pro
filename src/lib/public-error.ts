@@ -16,9 +16,14 @@ const messages: Record<string, string> = {
   network: "We could not reach the assistant. Check your connection and try again.",
   not_found: "That action is not available right now.",
   method: "That action is not available right now.",
+  storage_unavailable: "The service is busy. Please try again in a minute.",
 };
 
 export function publicError(error: unknown) {
-  if (error instanceof ClientError) return messages[error.code] ?? messages.upstream;
+  if (error instanceof ClientError) {
+    // Access messages come from the server and already name the price or the sign-in step.
+    if (error.code === "payment_required" || error.code === "login_required") return error.message;
+    return messages[error.code] ?? messages.upstream;
+  }
   return messages.upstream;
 }

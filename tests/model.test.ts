@@ -120,20 +120,17 @@ describe("API routes", () => {
     expect(body.code).toBe("invalid");
   });
 
-  test("Paynow stays in demo mode until credentials exist", async () => {
-    const response = await route(
-      new Request("http://local/api/checkout/create-session", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({}),
-      }),
-    );
+  test("old demo checkout is gone; price and tool switches come from settings", async () => {
+    const legacy = await route(new Request("http://local/api/checkout/create-session", { method: "POST", body: "{}" }));
+    expect(legacy.status).toBe(404);
+    const response = await route(new Request("http://local/api/settings"));
     expect(response.status).toBe(200);
-    const body = (await response.json()) as { mode: string; paynowConfigured: boolean; demoAvailable: boolean; redirectUrl: string | null };
-    expect(body.mode).toBe("demo");
-    expect(body.paynowConfigured).toBe(false);
-    expect(body.demoAvailable).toBe(true);
-    expect(body.redirectUrl).toBeNull();
+    const body = (await response.json()) as { priceUsd: string; priceLabel: string; tools: Record<string, string> };
+    expect(body.priceUsd).toBe("13.50");
+    expect(body.priceLabel).toBe("49 AED");
+    expect(body.tools.cv_download).toBe("paid");
+    expect(body.tools.mock_interview).toBe("paid");
+    expect(body.tools.cv_ai).toBe("free");
   });
 
   test("job search does not invent listings when Firecrawl is unset", async () => {
